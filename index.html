@@ -686,7 +686,8 @@ function isMonthEnd(v){const iso=parseDateBE(v);const m=iso.match(/^(\d{4})-(\d{
 function guessStmt(r){if(r.stmtType==='op'||r.stmtType==='liq')return r.stmtType;return (r.fyEnd&&!isMonthEnd(r.fyEnd))?'liq':'op';}
 const net=r=>(r.fee||0)+(r.incentive||0)-(r.wht||0);
 /* สุทธิของเรา = ส่วนของ Poom (กรณีส่งต่อ) หรือรับสุทธิ แล้วหักค่าจ้างผู้ช่วย */
-const poomNet=r=>((r.poomShare||r.auditorShare)?(r.poomShare||0):net(r))-(r.assistantFee||0)-(r.commission||0);
+const isSplit=r=>!isOwnerName(r.auditor)&&!!(r.poomShare||r.auditorShare); // ส่วนแบ่งนับเฉพาะงบส่งต่อ (Auditor ไม่ใช่เจ้าของ)
+const poomNet=r=>(isSplit(r)?(r.poomShare||0):net(r))-(r.assistantFee||0)-(r.commission||0);
 const isSigned=r=>!!(r.dateSigned||r.signedFlag);
 /* เอกสาร 3 สถานะ: 'yes'=ได้แล้ว, 'no'=ค้าง, 'na'=ไม่ต้องใช้ (ช่องว่างใน Excel) */
 const docVal=(r,k)=>{const v=r.docs?r.docs[k]:undefined;return v===null?'na':(v?'yes':'no');};
@@ -810,7 +811,7 @@ function renderDash(){
   const unpaidAmt=rs.filter(r=>!r.paid).reduce((s,r)=>s+net(r),0);
   const totFee=rs.reduce((s,r)=>s+(r.fee||0),0);
   const pct=auditRs.length?Math.round(signed.length/auditRs.length*100):0;
-  const assistTot=rs.reduce((s,r)=>s+(r.assistantFee||0)+(r.auditorShare||0),0);
+  const assistTot=rs.reduce((s,r)=>s+(r.assistantFee||0)+(isSplit(r)?(r.auditorShare||0):0),0);
   const poomTot=rs.reduce((s,r)=>s+poomNet(r),0);
   const netTot=rs.reduce((s,r)=>s+net(r),0);
   const tfacRs=auditRs.filter(countsTFAC),ptnOut=auditRs.length-tfacRs.length; // หจก. เล็กไม่นับ TFAC
@@ -1277,7 +1278,7 @@ function renderList(){
         ${isAudit(r)&&guessStmt(r)==='liq'?'<span class="badge b-red">งบเลิกกิจการ</span>':''}
         ${isAudit(r)&&signedBeforeNotified(r)?'<span class="badge b-red">ลงชื่อก่อนจองชื่อ</span>':''}
       </div>
-      <div class="dts">แจ้ง ${fmtD(r.dateNotified)} · งบปี ${fmtD(r.fyEnd)}${jt(r)==='bookkeeping'&&r.bkMonthly?' · '+fmtB(r.bkMonthly)+'/ด. × '+(r.bkMonths||0)+' ด.':''}${r.datePaid?' · รับเงิน '+fmtD(r.datePaid):''}${r.incentive?' · Incentive '+fmtB(r.incentive):''}${r.assistantFee?' · ผู้ช่วย '+fmtB(r.assistantFee)+(r.assistantName?' ('+esc(r.assistantName)+')':''):''}${r.commission?' · ค่า ref '+fmtB(r.commission)+(r.commissionPct?' ('+r.commissionPct+'%)':''):''}${r.auditorShare?' · แบ่งผู้สอบ '+fmtB(r.auditorShare)+' / เรา '+fmtB(r.poomShare||0):''}${r.note?' · '+esc(r.note):''}</div>
+      <div class="dts">แจ้ง ${fmtD(r.dateNotified)} · งบปี ${fmtD(r.fyEnd)}${jt(r)==='bookkeeping'&&r.bkMonthly?' · '+fmtB(r.bkMonthly)+'/ด. × '+(r.bkMonths||0)+' ด.':''}${r.datePaid?' · รับเงิน '+fmtD(r.datePaid):''}${r.incentive?' · Incentive '+fmtB(r.incentive):''}${r.assistantFee?' · ผู้ช่วย '+fmtB(r.assistantFee)+(r.assistantName?' ('+esc(r.assistantName)+')':''):''}${r.commission?' · ค่า ref '+fmtB(r.commission)+(r.commissionPct?' ('+r.commissionPct+'%)':''):''}${isSplit(r)&&r.auditorShare?' · แบ่งผู้สอบ '+fmtB(r.auditorShare)+' / เรา '+fmtB(r.poomShare||0):''}${r.note?' · '+esc(r.note):''}</div>
       <div class="docs">${docs}</div>
       ${selMode?'':`<div class="acts">
         ${isAudit(r)&&!isSigned(r)?`<button class="a-sign" onclick="quickSign('${r.id}')">ลงชื่อวันนี้</button>`:''}
@@ -1627,7 +1628,7 @@ function saveForm(){
     fee:+F('f_fee').value||0,incentive:+F('f_incentive').value||0,wht:+F('f_wht').value||0,
     assistantFee:+F('f_assistantFee').value||0,assistantName:F('f_assistantName').value.trim(),
     commission:+F('f_commAmt').value||0,commissionPct:+F('f_commPct').value||0,
-    poomShare:+F('f_poomShare').value||0,auditorShare:+F('f_auditorShare').value||0,
+    poomShare:isOwnerName(F('f_auditor').value)?0:(+F('f_poomShare').value||0),auditorShare:isOwnerName(F('f_auditor').value)?0:(+F('f_auditorShare').value||0),
     paid:F('f_paid').checked,datePaid:getDF('f_datePaid'),
     docs:Object.fromEntries(Object.keys(DOCS).map(k=>{const v=F('f_doc_'+k).value;return [k,v==='yes'?true:v==='na'?null:false];})),
     note:F('f_note').value.trim(),
